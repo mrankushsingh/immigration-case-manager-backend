@@ -108,7 +108,7 @@ class DatabaseAdapter {
         max: 20, // Maximum pool size
         min: 2, // Minimum pool size
         idleTimeoutMillis: 30000, // Close idle connections after 30s
-        connectionTimeoutMillis: 2000, // Timeout after 2s
+        connectionTimeoutMillis: 10000, // Private network can be slow right after boot
       });
       // Initialize database and store the promise
       this.dbInitialized = this.initPostgres();
@@ -132,7 +132,20 @@ class DatabaseAdapter {
     try {
       // Test connection first
       console.log('🔌 Testing PostgreSQL connection...');
-      await this.pool.query('SELECT NOW()');
+      // Retry: right after a deploy the private network or the DB proxy may not
+      // be reachable yet. Falling back on the first failure serves empty data.
+      const maxAttempts = 6;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.pool.query('SELECT NOW()');
+          break;
+        } catch (err: any) {
+          if (attempt >= maxAttempts) throw err;
+          const delay = Math.min(2000 * attempt, 10000);
+          console.warn(`⚠️ PostgreSQL connection attempt ${attempt}/${maxAttempts} failed (${err.message || err.code || err}); retrying in ${delay}ms`);
+          await new Promise((r) => setTimeout(r, delay));
+        }
+      }
       console.log('✅ PostgreSQL connection successful');
 
       // Create tables if they don't exist
