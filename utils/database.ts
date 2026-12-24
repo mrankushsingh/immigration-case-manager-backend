@@ -109,6 +109,13 @@ class DatabaseAdapter {
         min: 2, // Minimum pool size
         idleTimeoutMillis: 30000, // Close idle connections after 30s
         connectionTimeoutMillis: 10000, // Private network can be slow right after boot
+        keepAlive: true, // Keep idle sockets alive through the Postgres HA proxy
+      });
+      // An idle client dropped by the server (proxy restart, failover, idle timeout)
+      // emits 'error' on the pool. Without a listener Node treats it as unhandled and
+      // the whole process exits. pg already discards the broken client; just log it.
+      this.pool.on('error', (err) => {
+        console.warn(`⚠️ Idle PostgreSQL client error (client discarded): ${err.message}`);
       });
       // Initialize database and store the promise
       this.dbInitialized = this.initPostgres();
