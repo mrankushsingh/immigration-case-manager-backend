@@ -106,9 +106,18 @@ class DatabaseAdapter {
         connectionString: databaseUrl,
         ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
         max: 20, // Maximum pool size
-        min: 2, // Minimum pool size
+        // No floor of idle connections: the Postgres HA proxy drops connections
+        // idle for ~30 min, and a kept-open idle client would be cut every time.
+        min: 0,
         idleTimeoutMillis: 30000, // Close idle connections after 30s
         connectionTimeoutMillis: 10000, // Private network can be slow right after boot
+        keepAlive: true,
+      });
+      // An idle client dropped by the server (proxy timeout, failover, restart)
+      // emits 'error' on the pool. Without a listener Node crashes the process.
+      // The pool already discards the broken client; the next query opens a new one.
+      this.pool.on('error', (err) => {
+        console.error('⚠️ PostgreSQL idle client error (client discarded):', err.message);
       });
       // Initialize database and store the promise
       this.dbInitialized = this.initPostgres();
